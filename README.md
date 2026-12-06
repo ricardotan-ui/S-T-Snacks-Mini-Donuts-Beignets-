@@ -1,0 +1,25 @@
+# S&T Snacks · Mini Donuts & Beignets
+
+## Connect Supabase
+
+The site uses Supabase for authentication, menu prices, and order storage. It
+does not contain a database password or service-role key. The browser uses only
+the project's public publishable/anon key; database access is restricted by
+Row Level Security and the order RPC functions.
+
+1. Create a Supabase project at [supabase.com](https://supabase.com/).
+2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
+3. Copy the project URL and public publishable/anon key from the project's API
+   settings into [`supabase-config.js`](./supabase-config.js).
+4. Serve this folder from a web server or static host and open the HTML page.
+   Supabase Auth email confirmation settings control whether new users must
+   confirm their email before signing in.
+
+Accounts created by the old browser-only version are not migrated. Customers
+will need to create a new Supabase account.
+
+The checkout sends product names and quantities only. The database looks up
+current prices, calculates the total, and stores the order and item price
+snapshots. Customer order records are not directly readable through the public
+API. Payment selections are recorded as pending or awaiting GCash confirmation;
+this integration does not process payments.
