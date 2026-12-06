@@ -326,6 +326,8 @@ render(result.data.session&&result.data.session.user);
 <dialog id="cartDlg" aria-labelledby="cartTitle">
 <button class="close" type="button" id="cartClose" aria-label="Close">×</button>
 <h2 id="cartTitle">Your cart</h2>
+<button class="btn full" type="button" id="receiptBtn" style="margin-bottom:.7rem" hidden>Download e-receipt image</button>
+<p class="msg" id="receiptMsg" role="status" hidden></p>
 <div id="cartMain">
 <p id="cartEmpty" class="sub" hidden>Your cart is empty. Add something sweet from the menu.</p>
 <div id="cartList"></div>
@@ -421,6 +423,7 @@ $('cartEmpty').hidden=has;$('cartTotal').hidden=!has;$('coForm').hidden=!has;
 $('totalAmt').textContent=money(total())}
 function open(focusForm){
 $('cartMain').hidden=false;$('cartDone').hidden=true;$('cartThanks').hidden=true;$('cartTitle').textContent='Your cart';
+$('receiptBtn').hidden=true;$('receiptMsg').hidden=true;$('receiptMsg').textContent='';
 if(!$('coName').value&&window.stCustomerName)$('coName').value=window.stCustomerName;
 render();
 if(!$('cartDlg').open)$('cartDlg').showModal();
@@ -488,9 +491,9 @@ order.items.forEach(function(item){lines.push(item.quantity+' x '+item.name+' - 
 lines.push('','Total: '+money(totalAmount));
 var notes=$('coNotes').value.trim();if(notes)lines.push('Notes: '+notes);
 $('orderTxt').value=lines.join('\n');$('payAmt').textContent=money(totalAmount);$('payRef').textContent=order.order_number;
-lastOrder={id:order.id,orderNumber:order.order_number,name:name,how:how,timeText:timeText,total:totalAmount};
+lastOrder={id:order.id,orderNumber:order.order_number,name:name,how:how,timeText:timeText,total:totalAmount,items:order.items.map(function(item){return {name:item.name,quantity:Number(item.quantity),price:Number(item.price)}}),createdAt:new Date()};
 $('gMsg').textContent='';cart=[];save();render();
-$('cartMain').hidden=true;$('cartDone').hidden=false;$('cartTitle').textContent='Order placed!';$('copyMsg').textContent='';
+$('cartMain').hidden=true;$('cartDone').hidden=false;$('cartTitle').textContent='Order placed!';$('copyMsg').textContent='';$('receiptBtn').hidden=false;$('receiptMsg').hidden=false;$('receiptMsg').textContent='';
 $('coForm').reset();$('addrRow').hidden=true;$('timeRow').hidden=true
 }catch(err){msg.textContent='Your order could not be saved: '+(err.message||'Please try again.')}
 finally{submitButton.disabled=false;submitButton.textContent='Place order'}};
@@ -499,6 +502,56 @@ var ta=$('orderTxt'),m=$('copyMsg');
 function fallback(){ta.focus();ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}m.textContent=ok?'Copied!':'Select the text above and copy it.'}
 try{navigator.clipboard.writeText(ta.value).then(function(){m.textContent='Copied!'},fallback)}catch(e){fallback()}};
 var lastOrder=null;
+function drawReceipt(order){
+var canvas=document.createElement('canvas'),width=1000,rowHeight=72;
+canvas.width=width;canvas.height=600+order.items.length*rowHeight;
+var ctx=canvas.getContext('2d');
+if(!ctx)throw new Error('Your browser could not create the receipt image.');
+ctx.fillStyle='#ffe9ef';ctx.fillRect(0,0,width,canvas.height);
+ctx.fillStyle='#fff8fa';ctx.fillRect(40,40,width-80,canvas.height-80);
+ctx.fillStyle='#e8497f';ctx.font='700 26px Arial, sans-serif';ctx.fillText('S&T SNACKS',88,105);
+ctx.fillStyle='#3b2321';ctx.font='700 48px Georgia, serif';ctx.fillText('E-RECEIPT',88,165);
+ctx.font='600 25px Arial, sans-serif';ctx.fillText('Order number: '+order.orderNumber,88,220);
+ctx.fillStyle='#7a5a58';ctx.font='20px Arial, sans-serif';ctx.fillText('Date: '+order.createdAt.toLocaleString(),88,262);
+ctx.strokeStyle='#e9cbd2';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(88,300);ctx.lineTo(912,300);ctx.stroke();
+ctx.fillStyle='#7a5a58';ctx.font='700 19px Arial, sans-serif';ctx.fillText('ITEM',88,345);
+ctx.textAlign='center';ctx.fillText('QTY',700,345);
+ctx.textAlign='right';ctx.fillText('AMOUNT',912,345);ctx.textAlign='left';
+order.items.forEach(function(item,index){
+var y=402+index*rowHeight;
+ctx.fillStyle='#3b2321';ctx.font='22px Arial, sans-serif';
+ctx.fillText(item.name,88,y,500);
+ctx.textAlign='center';ctx.fillText('× '+item.quantity,700,y);
+ctx.textAlign='right';ctx.fillText(money(item.price*item.quantity),912,y);ctx.textAlign='left';
+});
+var totalY=438+order.items.length*rowHeight;
+ctx.strokeStyle='#e9cbd2';ctx.beginPath();ctx.moveTo(88,totalY-38);ctx.lineTo(912,totalY-38);ctx.stroke();
+ctx.fillStyle='#3b2321';ctx.font='700 28px Georgia, serif';ctx.fillText('TOTAL',88,totalY);
+ctx.textAlign='right';ctx.fillText(money(order.total),912,totalY);ctx.textAlign='left';
+ctx.fillStyle='#7a5a58';ctx.font='18px Arial, sans-serif';ctx.fillText('Thank you for ordering with S&T Snacks!',88,totalY+55);
+return canvas;
+}
+$('receiptBtn').onclick=function(){
+var order=lastOrder,msg=$('receiptMsg'),button=$('receiptBtn');
+if(!order||!order.items.length){msg.textContent='The e-receipt is not available.';return}
+button.disabled=true;msg.textContent='Preparing your receipt image…';
+function downloaded(){button.disabled=false;msg.textContent='Your e-receipt image has been downloaded.'}
+function failed(err){button.disabled=false;msg.textContent='Could not create the receipt image: '+err.message}
+function save(href,revoke){
+var link=document.createElement('a');link.href=href;link.download='ST-Snacks-'+order.orderNumber+'-receipt.png';
+document.body.appendChild(link);link.click();link.remove();
+if(revoke)setTimeout(function(){URL.revokeObjectURL(href)},1000);
+downloaded();
+}
+try{
+var canvas=drawReceipt(order);
+if(typeof canvas.toBlob!=='function'){save(canvas.toDataURL('image/png'),false);return}
+canvas.toBlob(function(blob){
+if(!blob){failed(new Error('The browser returned an empty image.'));return}
+try{save(URL.createObjectURL(blob),true)}catch(err){failed(err)}
+},'image/png');
+}catch(err){failed(err)}
+};
 function fmt(v){var p=v.split(':'),h=+p[0],ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+p[1]+' '+ap}
 function minClock(){var d=new Date();d.setMinutes(d.getMinutes()+1,0,0);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 $('coTime').onchange=function(){var later=$('coTime').value==='later';$('timeRow').hidden=!later;if(later)$('coClock').min=minClock()};

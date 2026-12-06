@@ -23,5 +23,7 @@ will need to create a new Supabase account.
 The checkout sends product names and quantities only. The database looks up
 current prices, calculates the total, and stores the order and item price
 snapshots. Customer order records are not directly readable through the public
-API. Payment selections are recorded as pending or awaiting GCash confirmation;
-this integration does not process payments.
+API. After an order is saved, customers can download a PNG e-receipt with the
+order number, item quantities, and total. Payment selections are recorded as
+pending or awaiting GCash confirmation; this integration does not process
+payments.
