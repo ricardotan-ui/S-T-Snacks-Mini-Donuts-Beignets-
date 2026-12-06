@@ -254,6 +254,7 @@ legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 <label class="opt"><input type="checkbox" id="showPw">Show password</label>
 <p class="msg" id="msg" role="alert"></p>
 <button class="btn full" id="submitBtn" type="submit">Log in</button>
+<button class="btn full alt2" id="resendBtn" type="button" style="margin-top:.7rem" hidden>Resend confirmation email</button>
 </form>
 <p class="note" id="dbStatus" role="status">Connecting to Supabase…</p>
 </div>
@@ -277,7 +278,7 @@ $('nameRow').hidden=!up;
 $('authTitle').textContent=up?'Create your account':'Welcome back';
 $('authSub').textContent=up?'Sign up to start ordering from S\u0026T Snacks.':'Log in to order mini donuts and beignets.';
 $('submitBtn').textContent=up?'Create account':'Log in';
-$('fPass').autocomplete=up?'new-password':'current-password';$('msg').textContent='';}
+$('fPass').autocomplete=up?'new-password':'current-password';$('msg').textContent='';$('resendBtn').hidden=true;}
 function render(user){
 currentUser=user||null;
 document.body.classList.toggle('locked',!currentUser);
@@ -293,8 +294,20 @@ var c=$('cartDlg');if(c&&c.open)c.close();
 setMode('in');render(null);window.scrollTo(0,0)};
 $('tabIn').onclick=function(){setMode('in')};$('tabUp').onclick=function(){setMode('up')};
 $('showPw').onchange=function(){$('fPass').type=$('showPw').checked?'text':'password'};
+$('resendBtn').onclick=async function(){
+var email=$('fEmail').value.trim().toLowerCase(),msg=$('msg'),button=$('resendBtn');
+if(!client){msg.textContent='Supabase is not configured. Follow the setup steps in README.md.';return}
+if(!/^\S+@\S+\.\S+$/.test(email)){msg.textContent='Enter a valid email address before requesting another confirmation email.';return}
+button.disabled=true;button.textContent='Sending confirmation email…';msg.textContent='';
+try{
+var result=await client.auth.resend({type:'signup',email:email});
+if(result.error)throw result.error;
+msg.textContent='A new confirmation email was requested. Check your inbox and spam folder.';
+}catch(err){msg.textContent='Could not resend the confirmation email: '+(err.message||'Please try again later.')}
+finally{button.disabled=false;button.textContent='Resend confirmation email'}};
 $('authForm').onsubmit=async function(e){e.preventDefault();
 var email=$('fEmail').value.trim().toLowerCase(),pw=$('fPass').value,name=$('fName').value.trim(),msg=$('msg');
+ $('resendBtn').hidden=true;
 if(!client){msg.textContent='Supabase is not configured. Follow the setup steps in README.md.';return}
 if(!/^\S+@\S+\.\S+$/.test(email)){msg.textContent='Enter a valid email address.';return}
 if(pw.length<6){msg.textContent='Use a password with at least 6 characters.';return}
@@ -304,7 +317,7 @@ if(mode==='up'){
 if(!name){msg.textContent='Add your name so we know what to call you.';return}
 result=await client.auth.signUp({email:email,password:pw,options:{data:{full_name:name}}});
 if(result.error)throw result.error;
-if(!result.data.session){msg.textContent='Check your email to confirm your account, then log in.';return}
+if(!result.data.session){msg.textContent='Check your inbox and spam folder for the confirmation link. If it is delayed, you can request another email below.';$('resendBtn').hidden=false;return}
 who=name;
 }else{
 result=await client.auth.signInWithPassword({email:email,password:pw});
