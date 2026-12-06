@@ -92,6 +92,9 @@ declare
   v_order_id uuid;
   v_order_number text;
 begin
+  if auth.uid() is null then
+    raise exception 'Sign in to place an order.';
+  end if;
   if length(trim(coalesce(p_customer_name, ''))) not between 1 and 120 then
     raise exception 'Enter a name between 1 and 120 characters.';
   end if;
@@ -108,9 +111,16 @@ begin
   if p_fulfillment = 'pickup' and p_delivery_address is not null then
     raise exception 'Pickup orders cannot include a delivery address.';
   end if;
-  if p_requested_time is distinct from 'ASAP'
-     and p_requested_time !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+  if p_requested_time is null then
     raise exception 'Choose a valid requested time.';
+  end if;
+  if p_requested_time <> 'ASAP' then
+    if p_requested_time !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$' then
+      raise exception 'Choose a valid requested time.';
+    end if;
+    if p_requested_time::timestamptz <= now() then
+      raise exception 'Choose a future requested time.';
+    end if;
   end if;
   if length(coalesce(p_notes, '')) > 1000 then
     raise exception 'Order notes must be 1000 characters or fewer.';
@@ -214,7 +224,10 @@ as $$
 declare
   v_order public.orders%rowtype;
 begin
-  if p_method not in ('cash', 'gcash') then
+  if auth.uid() is null then
+    raise exception 'Sign in to select a payment method.';
+  end if;
+  if p_method is null or p_method not in ('cash', 'gcash') then
     raise exception 'Choose a valid payment method.';
   end if;
 
@@ -225,6 +238,7 @@ begin
           else 'pending'
         end
     where order_row.id = p_order_id
+      and order_row.customer_id = auth.uid()
       and (order_row.payment_method is null or order_row.payment_method = p_method)
   returning order_row.* into v_order;
 
@@ -245,6 +259,6 @@ revoke all on function public.submit_order(text, text, text, text, text, text, j
 revoke all on function public.set_order_payment(uuid, text)
   from public, anon, authenticated;
 grant execute on function public.submit_order(text, text, text, text, text, text, jsonb)
-  to anon, authenticated;
+  to authenticated;
 grant execute on function public.set_order_payment(uuid, text)
-  to anon, authenticated;
+  to authenticated;

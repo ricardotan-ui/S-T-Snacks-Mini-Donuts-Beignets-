@@ -9,6 +9,8 @@ Row Level Security and the order RPC functions.
 
 1. Create a Supabase project at [supabase.com](https://supabase.com/).
 2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
+   If the project is already set up, run the updated schema again to apply
+   database-side checkout validation and payment authorization changes.
 3. Copy the project URL and public publishable/anon key from the project's API
    settings into [`supabase-config.js`](./supabase-config.js).
 4. Serve this folder from a web server or static host and open the HTML page.

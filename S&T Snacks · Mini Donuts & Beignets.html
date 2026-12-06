@@ -331,14 +331,14 @@ render(result.data.session&&result.data.session.user);
 <div id="cartList"></div>
 <div class="total" id="cartTotal" hidden><span>Total</span><span id="totalAmt"></span></div>
 <form id="coForm" novalidate hidden>
-<label>Your name<input id="coName" autocomplete="name"></label>
+<label>Your name<input id="coName" autocomplete="name" maxlength="120"></label>
 <label>Phone number<input id="coPhone" type="tel" autocomplete="tel"></label>
 <fieldset><legend>How do you want to get it?</legend>
 <label class="opt"><input type="radio" name="how" value="Pickup" checked>Pickup</label><label class="opt"><input type="radio" name="how" value="Delivery">Delivery</label></fieldset>
-<label id="addrRow" hidden>Delivery address<textarea id="coAddr" rows="2" autocomplete="street-address"></textarea></label>
+<label id="addrRow" hidden>Delivery address<textarea id="coAddr" rows="2" autocomplete="street-address" maxlength="500"></textarea></label>
 <label>Pickup or delivery time<select id="coTime"><option value="asap">As soon as possible (30 to 45 minutes)</option><option value="later">Choose a time</option></select></label>
 <label id="timeRow" hidden>Time<input id="coClock" type="time"></label>
-<label>Notes (optional)<textarea id="coNotes" rows="2"></textarea></label>
+<label>Notes (optional)<textarea id="coNotes" rows="2" maxlength="1000"></textarea></label>
 <p class="msg" id="coMsg" role="alert"></p>
 <button class="btn full" type="submit">Place order</button>
 <p class="note">Pay with cash on pickup or delivery, or with GCash after you place your order.</p>
@@ -395,7 +395,7 @@ function toast(m){var t=$('toast');t.textContent=m;t.classList.add('show');clear
 function add(name){
 if(!products[name]){toast('This item is not available until the menu connects to Supabase.');return false}
 var f=cart.filter(function(i){return i.name===name})[0];
-if(f)f.qty++;else cart.push({name:name,price:products[name],qty:1});
+if(f){if(f.qty>=99){toast('You can add up to 99 of each item.');return false}f.qty++}else cart.push({name:name,price:products[name],qty:1});
 save();render();return true}
 function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 function render(){
@@ -409,8 +409,8 @@ row.appendChild(el('span','line',money(i.price*i.qty)));
 var q=el('div','qty');
 var minus=el('button','','−');minus.type='button';minus.setAttribute('aria-label','Remove one '+i.name);
 minus.onclick=function(){i.qty--;if(i.qty<1)cart.splice(idx,1);save();render()};
-var plus=el('button','','+');plus.type='button';plus.setAttribute('aria-label','Add one '+i.name);
-plus.onclick=function(){i.qty++;save();render()};
+var plus=el('button','','+');plus.type='button';plus.setAttribute('aria-label','Add one '+i.name);plus.disabled=i.qty>=99;
+plus.onclick=function(){if(i.qty>=99){toast('You can add up to 99 of each item.');return}i.qty++;save();render()};
 var rm=el('button','rm','Remove');rm.type='button';
 rm.onclick=function(){cart.splice(idx,1);save();render()};
 q.appendChild(minus);q.appendChild(el('span','',String(i.qty)));q.appendChild(plus);q.appendChild(rm);
@@ -456,20 +456,28 @@ e.preventDefault();
 var name=$('coName').value.trim(),phone=$('coPhone').value.trim(),how=document.querySelector('input[name=how]:checked').value,addr=$('coAddr').value.trim(),msg=$('coMsg');
 if(!cart.length){msg.textContent='Your cart is empty.';return}
 if(!name){msg.textContent='Add your name so we know who the order is for.';return}
+if(name.length>120){msg.textContent='Your name must be 120 characters or fewer.';return}
 if(phone.replace(/\D/g,'').length<7){msg.textContent='Add a phone number we can reach you on.';return}
 if(how==='Delivery'&&!addr){msg.textContent='Add a delivery address.';return}
+if(how==='Delivery'&&addr.length>500){msg.textContent='Your delivery address must be 500 characters or fewer.';return}
 if($('coTime').value==='later'&&!$('coClock').value){msg.textContent='Choose the time you want your order.';return}
+if($('coNotes').value.length>1000){msg.textContent='Order notes must be 1000 characters or fewer.';return}
+if(cart.some(function(item){return !Number.isInteger(item.qty)||item.qty<1||item.qty>99})){msg.textContent='Each item quantity must be between 1 and 99.';return}
 if(!supabaseClient){msg.textContent='Supabase is not configured. Follow the setup steps in README.md.';return}
 if(cart.some(function(item){return !products[item.name]})){msg.textContent='A cart item is unavailable. Refresh the menu and try again.';return}
+var later=$('coTime').value==='later',scheduledAt=null;
+if(later){
+var parts=$('coClock').value.split(':');scheduledAt=new Date();scheduledAt.setHours(Number(parts[0]),Number(parts[1]),0,0);
+if(scheduledAt.getTime()<=Date.now()){msg.textContent='Choose a future time today.';return}
+}
 var submitButton=$('coForm').querySelector('button[type=submit]');
 submitButton.disabled=true;submitButton.textContent='Saving order…';msg.textContent='';
-var later=$('coTime').value==='later';
 var timeText=later?'Today at '+fmt($('coClock').value):'About 30 to 45 minutes after we confirm your order';
 try{
 var result=await supabaseClient.rpc('submit_order',{
 p_customer_name:name,p_phone:phone,p_fulfillment:how.toLowerCase(),
 p_delivery_address:how==='Delivery'?addr:null,
-p_requested_time:later?$('coClock').value:'ASAP',
+p_requested_time:later?scheduledAt.toISOString():'ASAP',
 p_notes:$('coNotes').value.trim(),
 p_items:cart.map(function(item){return {name:item.name,quantity:item.qty}})
 });
@@ -492,7 +500,8 @@ function fallback(){ta.focus();ta.select();var ok=false;try{ok=document.execComm
 try{navigator.clipboard.writeText(ta.value).then(function(){m.textContent='Copied!'},fallback)}catch(e){fallback()}};
 var lastOrder=null;
 function fmt(v){var p=v.split(':'),h=+p[0],ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+p[1]+' '+ap}
-$('coTime').onchange=function(){$('timeRow').hidden=$('coTime').value!=='later'};
+function minClock(){var d=new Date();d.setMinutes(d.getMinutes()+1,0,0);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+$('coTime').onchange=function(){var later=$('coTime').value==='later';$('timeRow').hidden=!later;if(later)$('coClock').min=minClock()};
 async function thanks(gcash){
 var o=lastOrder;if(!o)return;
 var method=gcash?'gcash':'cash',msg=$('gMsg');
