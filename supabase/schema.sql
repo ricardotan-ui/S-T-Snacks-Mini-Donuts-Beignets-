@@ -44,6 +44,16 @@ create table if not exists public.orders (
   )
 );
 
+create table if not exists public.order_notifications (
+  id bigint generated always as identity primary key,
+  order_id uuid not null references public.orders (id) on delete cascade,
+  customer_id uuid references auth.users (id) on delete set null,
+  order_number text not null,
+  event_type text not null check (event_type in ('order_created', 'payment_status_changed')),
+  payment_status text not null check (payment_status in ('pending', 'awaiting_confirmation', 'paid')),
+  created_at timestamptz not null default now()
+);
+
 create table if not exists public.order_items (
   id bigint generated always as identity primary key,
   order_id uuid not null references public.orders (id) on delete cascade,
@@ -55,6 +65,7 @@ create table if not exists public.order_items (
 
 alter table public.products enable row level security;
 alter table public.orders enable row level security;
+alter table public.order_notifications enable row level security;
 alter table public.order_items enable row level security;
 
 drop policy if exists "Active products are visible to everyone" on public.products;
@@ -65,6 +76,19 @@ create policy "Active products are visible to everyone"
 
 revoke all on public.products, public.orders, public.order_items from anon, authenticated;
 grant select on public.products to anon, authenticated;
+
+drop policy if exists "Customers and admins can read order notifications"
+  on public.order_notifications;
+create policy "Customers and admins can read order notifications"
+  on public.order_notifications for select
+  to authenticated
+  using (
+    customer_id = (select auth.uid())
+    or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+  );
+
+revoke all on public.order_notifications from anon, authenticated;
+grant select on public.order_notifications to authenticated;
 
 create or replace function public.submit_order(
   p_customer_name text,
@@ -212,6 +236,39 @@ begin
 end;
 $$;
 
+create or replace function public.notify_order_activity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.order_notifications (
+      order_id, customer_id, order_number, event_type, payment_status
+    )
+    values (
+      new.id, new.customer_id, new.order_number, 'order_created', new.payment_status
+    );
+  elsif old.payment_status is distinct from new.payment_status then
+    insert into public.order_notifications (
+      order_id, customer_id, order_number, event_type, payment_status
+    )
+    values (
+      new.id, new.customer_id, new.order_number, 'payment_status_changed', new.payment_status
+    );
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.notify_order_activity() from public, anon, authenticated;
+
+drop trigger if exists order_activity_notification on public.orders;
+create trigger order_activity_notification
+  after insert or update of payment_status on public.orders
+  for each row execute function public.notify_order_activity();
+
 create or replace function public.set_order_payment(
   p_order_id uuid,
   p_method text
@@ -262,3 +319,22 @@ grant execute on function public.submit_order(text, text, text, text, text, text
   to authenticated;
 grant execute on function public.set_order_payment(uuid, text)
   to authenticated;
+
+do $$
+begin
+  if not exists (
+    select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'order_notifications'
+  ) then
+    if not exists (
+      select 1 from pg_publication where pubname = 'supabase_realtime'
+    ) then
+      raise exception 'The supabase_realtime publication is missing.';
+    end if;
+    execute 'alter publication supabase_realtime add table public.order_notifications';
+  end if;
+end;
+$$;

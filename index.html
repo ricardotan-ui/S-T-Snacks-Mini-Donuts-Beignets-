@@ -131,6 +131,11 @@ fieldset{border:0;padding:0;margin:0 0 .9rem}
 legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 #toast{position:fixed;left:50%;bottom:calc(1.5rem + env(safe-area-inset-bottom,0px));transform:translate(-50%,2rem);background:var(--ink);color:var(--bg);padding:.7rem 1.3rem;border-radius:99px;font-weight:500;opacity:0;pointer-events:none;transition:.25s;z-index:50;max-width:90vw}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#adminPage{min-height:50vh}
+#adminNotifications{display:grid;gap:.7rem}
+.notice-item{background:var(--surface);border-radius:16px;padding:1rem 1.2rem}
+.notice-item p{margin:0}
+.notice-item time{display:block;color:var(--muted);font-size:.85rem;margin-top:.25rem}
 #orderTxt{height:11rem;font:400 .9rem/1.5 var(--sans)}
 .find{background:var(--surface);border-radius:40px;padding:3rem;display:grid;grid-template-columns:1.1fr .9fr;gap:2rem;align-items:center}
 .find h2{margin-bottom:1rem}
@@ -166,7 +171,7 @@ legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 <div class="wrap">
 <header>
 <a class="logo" href="#top">S&amp;T <i>snacks</i></a>
-<nav><a href="#menu">Menu</a><a href="#about">Our story</a><a href="#order">Order</a><span id="who" hidden></span><button class="navbtn" id="cartBtn" type="button">Cart<span id="cartCount">0</span></button><button class="navbtn" id="authBtn" type="button">Log out</button></nav>
+<nav><a href="#menu">Menu</a><a href="#about">Our story</a><a href="#order">Order</a><a href="#adminPage" id="adminLink" hidden>Admin</a><span id="who" hidden></span><button class="navbtn" id="cartBtn" type="button">Cart<span id="cartCount">0</span></button><button class="navbtn" id="authBtn" type="button">Log out</button></nav>
 </header>
 
 <div class="hero" id="top">
@@ -234,6 +239,15 @@ legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 <small>© S&amp;T Snacks. Mini donuts &amp; beignets.</small>
 </footer>
 
+<section id="adminPage" hidden>
+<div class="wrap">
+<h2>Order activity</h2>
+<p class="sub">Live notices for new orders and payment status updates.</p>
+<p id="adminStatus" class="msg" role="status" aria-live="polite"></p>
+<div id="adminNotifications"></div>
+</div>
+</section>
+
 <div id="loginPage">
 <div class="lp">
 <div class="lp-art" aria-hidden="true">
@@ -281,9 +295,13 @@ $('submitBtn').textContent=up?'Create account':'Log in';
 $('fPass').autocomplete=up?'new-password':'current-password';$('msg').textContent='';$('resendBtn').hidden=true;}
 function render(user){
 currentUser=user||null;
+window.stCurrentUser=currentUser;
 document.body.classList.toggle('locked',!currentUser);
 $('loginPage').hidden=!!currentUser;
-if(currentUser){window.stCustomerName=currentUser.user_metadata.full_name||'';$('who').hidden=false;$('who').textContent='Hi, '+(window.stCustomerName||currentUser.email)}else{window.stCustomerName='';$('who').hidden=true}}
+var isAdmin=!!(currentUser&&currentUser.app_metadata&&currentUser.app_metadata.role==='admin');
+$('adminLink').hidden=!isAdmin;$('adminPage').hidden=!isAdmin;
+if(currentUser){window.stCustomerName=currentUser.user_metadata.full_name||'';$('who').hidden=false;$('who').textContent='Hi, '+(window.stCustomerName||currentUser.email)}else{window.stCustomerName='';$('who').hidden=true}
+if(window.stOnAuthChanged){var activeUser=currentUser;setTimeout(function(){window.stOnAuthChanged(activeUser)},0)}}
 function welcome(name){var t=$('toast');t.textContent='Welcome, '+name+'!';t.classList.add('show');setTimeout(function(){t.classList.remove('show')},2200)}
 $('authBtn').onclick=async function(){
 if(!client)return;
@@ -587,6 +605,59 @@ $('gCopy').onclick=function(){
 var v=$('gNum').textContent.replace(/\s/g,''),m=$('gMsg');
 function fb(){m.textContent='Select the number and copy it.'}
 try{navigator.clipboard.writeText(v).then(function(){m.textContent='GCash number copied!'},fb)}catch(e){fb()}};
+var notificationChannel=null,notificationUserId=null,notificationRole=null;
+function notificationMessage(item){
+if(item.event_type==='order_created')return 'New order '+item.order_number+' was received.';
+return 'Payment status for order '+item.order_number+' is now '+item.payment_status+'.'}
+function notificationElement(item){
+var row=el('article','notice-item'),time=el('time','');
+row.dataset.notificationId=String(item.id);
+row.appendChild(el('p','',notificationMessage(item)));
+var date=new Date(item.created_at);
+time.dateTime=item.created_at;time.textContent=isNaN(date.getTime())?item.created_at:date.toLocaleString();
+row.appendChild(time);return row}
+async function loadAdminNotifications(){
+var result=await supabaseClient.from('order_notifications')
+.select('id,event_type,order_number,payment_status,created_at')
+.order('created_at',{ascending:false}).limit(50);
+if(result.error){$('adminStatus').textContent='Could not load order activity: '+result.error.message;return}
+var list=$('adminNotifications');
+var liveOnly=Array.prototype.slice.call(list.children).filter(function(row){
+return !result.data.some(function(item){return String(item.id)===row.dataset.notificationId})});
+list.textContent='';
+result.data.forEach(function(item){list.appendChild(notificationElement(item))});
+liveOnly.forEach(function(row){list.insertBefore(row,list.firstChild)});
+$('adminStatus').textContent='Showing the latest '+result.data.length+' order updates.'}
+function syncNotifications(user){
+var id=user&&user.id||null,role=user&&user.app_metadata&&user.app_metadata.role==='admin'?'admin':'customer';
+if(notificationUserId===id&&notificationRole===role)return;
+if(notificationChannel){supabaseClient.removeChannel(notificationChannel);notificationChannel=null}
+notificationUserId=id;notificationRole=id?role:null;
+if(!user||!supabaseClient)return;
+var isAdmin=role==='admin';
+if(isAdmin)loadAdminNotifications().catch(function(err){
+$('adminStatus').textContent='Could not load order activity: '+(err.message||'Please try again.')});
+var filter={event:'INSERT',schema:'public',table:'order_notifications'};
+if(!isAdmin)filter.filter='customer_id=eq.'+id;
+notificationChannel=supabaseClient.channel('order-notifications-'+id)
+.on('postgres_changes',filter,function(payload){
+var item=payload.new;
+toast(notificationMessage(item));
+if(isAdmin){
+var list=$('adminNotifications');
+if(!list.querySelector('[data-notification-id="'+String(item.id)+'"]'))list.insertBefore(notificationElement(item),list.firstChild);
+while(list.children.length>50)list.removeChild(list.lastChild);
+$('adminStatus').textContent='New order activity received.'}
+}).subscribe(function(status,err){
+if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){
+var message='Live order notices are unavailable. Check the Supabase Realtime setup.';
+if(err&&err.message)message+=' '+err.message;
+if(isAdmin)$('adminStatus').textContent=message;
+toast(message)}
+});
+}
+window.stOnAuthChanged=syncNotifications;
+syncNotifications(window.stCurrentUser||null);
 render();
 loadProducts().catch(function(err){$('dbStatus').textContent='Could not load the menu from Supabase: '+err.message;toast('Could not load the menu from Supabase.')});
 })();
