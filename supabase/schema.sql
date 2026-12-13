@@ -74,8 +74,28 @@ create policy "Active products are visible to everyone"
   to anon, authenticated
   using (is_active);
 
+drop policy if exists "Admins can read all products" on public.products;
+create policy "Admins can read all products"
+  on public.products for select
+  to authenticated
+  using ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+
+drop policy if exists "Admins can insert products" on public.products;
+create policy "Admins can insert products"
+  on public.products for insert
+  to authenticated
+  with check ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+
+drop policy if exists "Admins can update products" on public.products;
+create policy "Admins can update products"
+  on public.products for update
+  to authenticated
+  using ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  with check ((select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+
 revoke all on public.products, public.orders, public.order_items from anon, authenticated;
 grant select on public.products to anon, authenticated;
+grant insert, update on public.products to authenticated;
 
 drop policy if exists "Customers and admins can read order notifications"
   on public.order_notifications;
@@ -125,7 +145,7 @@ begin
   if length(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g')) < 7 then
     raise exception 'Enter a valid phone number.';
   end if;
-  if p_fulfillment not in ('pickup', 'delivery') then
+  if p_fulfillment is null or p_fulfillment not in ('pickup', 'delivery') then
     raise exception 'Choose pickup or delivery.';
   end if;
   if p_fulfillment = 'delivery'
@@ -200,6 +220,141 @@ begin
     p_fulfillment,
     nullif(trim(coalesce(p_delivery_address, '')), ''),
     p_requested_time,
+    trim(coalesce(p_notes, '')),
+    v_total
+  )
+  returning id, order_number into v_order_id, v_order_number;
+
+  for v_item in select item.value from jsonb_array_elements(v_lines) as item(value)
+  loop
+    insert into public.order_items (
+      order_id, product_sku, product_name, unit_price, quantity
+    )
+    values (
+      v_order_id,
+      v_item ->> 'sku',
+      v_item ->> 'name',
+      (v_item ->> 'price')::numeric,
+      (v_item ->> 'quantity')::integer
+    );
+  end loop;
+
+  return jsonb_build_object(
+    'id', v_order_id,
+    'order_number', v_order_number,
+    'total', v_total,
+    'items', (
+      select jsonb_agg(jsonb_build_object(
+        'name', item.product_name,
+        'price', item.unit_price,
+        'quantity', item.quantity
+      ) order by item.id)
+      from public.order_items as item
+      where item.order_id = v_order_id
+    )
+  );
+end;
+$$;
+
+create or replace function public.admin_submit_order(
+  p_customer_name text,
+  p_phone text,
+  p_fulfillment text,
+  p_delivery_address text,
+  p_notes text,
+  p_items jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_item jsonb;
+  v_name text;
+  v_quantity integer;
+  v_sku text;
+  v_product_name text;
+  v_price numeric(10, 2);
+  v_total numeric(10, 2) := 0;
+  v_lines jsonb := '[]'::jsonb;
+  v_order_id uuid;
+  v_order_number text;
+begin
+  if auth.uid() is null
+     or (auth.jwt() -> 'app_metadata' ->> 'role') is distinct from 'admin' then
+    raise exception 'Only admins can enter orders.';
+  end if;
+  if length(trim(coalesce(p_customer_name, ''))) not between 1 and 120 then
+    raise exception 'Enter a name between 1 and 120 characters.';
+  end if;
+  if length(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g')) < 7 then
+    raise exception 'Enter a valid phone number.';
+  end if;
+  if p_fulfillment is null or p_fulfillment not in ('pickup', 'delivery') then
+    raise exception 'Choose pickup or delivery.';
+  end if;
+  if p_fulfillment = 'delivery'
+     and length(trim(coalesce(p_delivery_address, ''))) not between 1 and 500 then
+    raise exception 'Enter a delivery address.';
+  end if;
+  if p_fulfillment = 'pickup' and p_delivery_address is not null then
+    raise exception 'Pickup orders cannot include a delivery address.';
+  end if;
+  if length(coalesce(p_notes, '')) > 1000 then
+    raise exception 'Order notes must be 1000 characters or fewer.';
+  end if;
+  if jsonb_typeof(p_items) is distinct from 'array' then
+    raise exception 'Choose between 1 and 50 order items.';
+  end if;
+  if jsonb_array_length(p_items) not between 1 and 50 then
+    raise exception 'Choose between 1 and 50 order items.';
+  end if;
+
+  for v_item in
+    select item.value from jsonb_array_elements(p_items) as item(value)
+  loop
+    if jsonb_typeof(v_item) is distinct from 'object'
+       or jsonb_typeof(v_item -> 'name') is distinct from 'string'
+       or jsonb_typeof(v_item -> 'quantity') is distinct from 'number'
+       or (v_item ->> 'quantity') !~ '^[1-9][0-9]{0,1}$' then
+      raise exception 'The order contains an invalid item.';
+    end if;
+
+    v_name := trim(v_item ->> 'name');
+    v_quantity := (v_item ->> 'quantity')::integer;
+    if v_name = '' or v_quantity not between 1 and 99 then
+      raise exception 'The order contains an invalid item.';
+    end if;
+
+    select product.sku, product.name, product.price
+      into v_sku, v_product_name, v_price
+      from public.products as product
+      where product.name = v_name and product.is_active;
+    if not found then
+      raise exception 'A product in this order is no longer available.';
+    end if;
+
+    v_total := v_total + v_price * v_quantity;
+    v_lines := v_lines || jsonb_build_array(jsonb_build_object(
+      'sku', v_sku,
+      'name', v_product_name,
+      'price', v_price,
+      'quantity', v_quantity
+    ));
+  end loop;
+
+  insert into public.orders (
+    customer_id, customer_name, phone, fulfillment, delivery_address,
+    requested_time, notes, total
+  )
+  values (
+    null,
+    trim(p_customer_name),
+    trim(p_phone),
+    p_fulfillment,
+    nullif(trim(coalesce(p_delivery_address, '')), ''),
+    'ASAP',
     trim(coalesce(p_notes, '')),
     v_total
   )
@@ -313,9 +468,13 @@ $$;
 
 revoke all on function public.submit_order(text, text, text, text, text, text, jsonb)
   from public, anon, authenticated;
+revoke all on function public.admin_submit_order(text, text, text, text, text, jsonb)
+  from public, anon, authenticated;
 revoke all on function public.set_order_payment(uuid, text)
   from public, anon, authenticated;
 grant execute on function public.submit_order(text, text, text, text, text, text, jsonb)
+  to authenticated;
+grant execute on function public.admin_submit_order(text, text, text, text, text, jsonb)
   to authenticated;
 grant execute on function public.set_order_payment(uuid, text)
   to authenticated;

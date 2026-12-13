@@ -10,8 +10,8 @@ Row Level Security and the order RPC functions.
 1. Create a Supabase project at [supabase.com](https://supabase.com/).
 2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
    If the project is already set up, run the updated schema again to apply
-   database-side checkout validation, payment authorization, and order
-   notification changes.
+   database-side checkout validation, payment authorization, order
+   notifications, and admin product/order permissions.
 3. Copy the project URL and public publishable/anon key from the project's API
    settings into [`supabase-config.js`](./supabase-config.js).
 4. Serve this folder from a web server or static host and open the HTML page.
@@ -53,3 +53,11 @@ Replace the example email with the intended admin account, then have that
 account sign out and back in to refresh its session. Do not assign the role in
 user-editable metadata. To remove admin access, remove the `role` key from that
 user's `raw_app_meta_data` in the SQL Editor.
+
+Admins can add and edit products, archive or restore them, and enter pickup or
+delivery orders from the Admin dashboard. Product archival keeps its SKU
+available for historical order items; products are not permanently deleted.
+Orders entered by an admin use the current active product prices, are saved
+with an ASAP requested time, and are not linked to a customer login. Product
+changes and admin order creation are enforced by row-level security and the
+`admin_submit_order` database function.

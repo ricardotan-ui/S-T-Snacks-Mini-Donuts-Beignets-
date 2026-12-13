@@ -77,6 +77,7 @@ dialog h2{font-size:2rem}
 .tabs button[aria-selected=true]{background:var(--pink);color:var(--on-pink)}
 label{display:block;font-weight:500;font-size:.92rem;margin:0 0 .9rem}
 input{display:block;width:100%;margin-top:.3rem;padding:.7rem .9rem;border-radius:14px;border:2px solid var(--bg);background:var(--bg);color:var(--ink);font:inherit}
+input[type=hidden]{display:none}
 input:focus{border-color:var(--pink);outline:none}
 .msg{min-height:1.4rem;font-size:.92rem;margin:0 0 .8rem;color:var(--pink);font-weight:500}
 .full{width:100%;border:0;cursor:pointer;font:700 1rem var(--sans)}
@@ -136,6 +137,23 @@ legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 .notice-item{background:var(--surface);border-radius:16px;padding:1rem 1.2rem}
 .notice-item p{margin:0}
 .notice-item time{display:block;color:var(--muted);font-size:.85rem;margin-top:.25rem}
+.admin-section{background:var(--surface);border-radius:28px;padding:1.5rem;margin:1.5rem 0}
+.admin-section h3{font:600 1.5rem var(--serif);margin:0 0 1rem}
+.admin-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem}
+.admin-form label{margin:0}
+.admin-form .wide{grid-column:1/-1}
+.admin-products{display:grid;gap:.7rem;margin-top:1rem}
+.admin-product{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.8rem;background:var(--bg);border-radius:16px;padding:.8rem 1rem}
+.admin-product p{margin:0}
+.admin-product small{display:block;color:var(--muted)}
+.admin-actions{display:flex;gap:.4rem}
+.admin-actions button,.admin-secondary{border:2px solid var(--pink);border-radius:99px;background:transparent;color:var(--pink);font:700 .88rem var(--sans);padding:.45rem .8rem;cursor:pointer}
+.admin-actions button:hover,.admin-secondary:hover{background:var(--pink);color:var(--on-pink)}
+.admin-actions button:disabled,.admin-secondary:disabled{opacity:.55;cursor:not-allowed}
+.admin-order-line{display:grid;grid-template-columns:1fr 100px auto;align-items:end;gap:.6rem}
+.admin-order-line label{margin:0}
+.admin-order-line input,.admin-order-line select{margin-top:.3rem}
+.admin-empty{color:var(--muted);margin:0}
 #orderTxt{height:11rem;font:400 .9rem/1.5 var(--sans)}
 .find{background:var(--surface);border-radius:40px;padding:3rem;display:grid;grid-template-columns:1.1fr .9fr;gap:2rem;align-items:center}
 .find h2{margin-bottom:1rem}
@@ -147,7 +165,8 @@ legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 .pin::before{left:-5%;right:-5%;top:58%;height:14px;transform:rotate(-8deg)}
 .pin::after{top:-5%;bottom:-5%;left:38%;width:14px;transform:rotate(12deg)}
 .pin span{position:absolute;left:50%;top:50%;z-index:2;font-size:3.4rem;transform:translate(-50%,-70%);filter:drop-shadow(0 6px 0 rgba(59,35,33,.2))}
-@media (max-width:760px){.find{grid-template-columns:1fr;padding:2rem}.hero,.split{grid-template-columns:1fr}.stack{max-width:300px}nav a:not(:last-child){display:none}.about{padding:2rem}}
+@media (max-width:760px){.find{grid-template-columns:1fr;padding:2rem}.hero,.split{grid-template-columns:1fr}.stack{max-width:300px}nav a:not(:last-child):not(#adminLink){display:none}.about{padding:2rem}}
+@media (max-width:520px){.admin-product{grid-template-columns:1fr}.admin-order-line{grid-template-columns:1fr 76px auto}.admin-section{padding:1rem}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -241,10 +260,42 @@ legend{font-weight:500;font-size:.92rem;padding:0;margin-bottom:.3rem}
 
 <section id="adminPage" hidden>
 <div class="wrap">
-<h2>Order activity</h2>
+<h2>Admin dashboard</h2>
+<p class="sub">Manage the menu and enter customer orders.</p>
+<section class="admin-section" aria-labelledby="productsTitle">
+<h3 id="productsTitle">Products</h3>
+<form id="productForm" class="admin-form" novalidate>
+<input id="productSku" type="hidden">
+<label>Product name<input id="productName" maxlength="120" required></label>
+<label>Price (₱)<input id="productPrice" type="number" min="0" max="99999999.99" step="0.01" required></label>
+<button id="productSave" class="btn full" type="submit">Add product</button>
+<button id="productCancel" class="admin-secondary" type="button" hidden>Cancel edit</button>
+</form>
+<p id="productMsg" class="msg" role="status" aria-live="polite"></p>
+<div id="adminProducts" class="admin-products"></div>
+</section>
+<section class="admin-section" aria-labelledby="adminOrderTitle">
+<h3 id="adminOrderTitle">Enter an order</h3>
+<form id="adminOrderForm" novalidate>
+<div class="admin-form">
+<label>Customer name<input id="adminCustomerName" maxlength="120" required></label>
+<label>Phone number<input id="adminPhone" type="tel" required></label>
+<label>Fulfillment<select id="adminFulfillment"><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label>
+<label id="adminAddressRow" hidden>Delivery address<textarea id="adminAddress" rows="2" maxlength="500"></textarea></label>
+<label class="wide">Order notes (optional)<textarea id="adminNotes" rows="2" maxlength="1000"></textarea></label>
+<div id="adminOrderLines" class="wide"></div>
+<button id="adminAddLine" class="admin-secondary wide" type="button">Add item</button>
+<p id="adminOrderMsg" class="msg wide" role="alert"></p>
+<button id="adminOrderSubmit" class="btn full wide" type="submit">Save order</button>
+</div>
+</form>
+</section>
+<section class="admin-section" aria-labelledby="activityTitle">
+<h3 id="activityTitle">Order activity</h3>
 <p class="sub">Live notices for new orders and payment status updates.</p>
 <p id="adminStatus" class="msg" role="status" aria-live="polite"></p>
 <div id="adminNotifications"></div>
+</section>
 </div>
 </section>
 
@@ -416,7 +467,7 @@ var $=function(id){return document.getElementById(id)};
 var mem={};
 function get(k){try{return localStorage.getItem(k)}catch(e){return mem[k]||null}}
 function set(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}
-var supabaseClient=window.stSupabase||null,products={};
+var supabaseClient=window.stSupabase||null,products={},productRecords=[],productLoadId=0;
 var cart=[];
 try{cart=JSON.parse(get('st_cart')||'[]')}catch(e){cart=[]}
 if(!Array.isArray(cart))cart=[];
@@ -469,17 +520,132 @@ b.onclick=function(){if(add(name))open(true)};
 box.appendChild(a);box.appendChild(b);card.appendChild(box)});
 async function loadProducts(){
 if(!supabaseClient)return;
-var result=await supabaseClient.from('products').select('name,price').eq('is_active',true).order('sort_order');
-if(result.error){$('dbStatus').textContent='Could not load the menu from Supabase: '+result.error.message;toast('Could not load the menu from Supabase.');return}
-result.data.forEach(function(p){products[p.name]=Number(p.price)});
-document.querySelectorAll('.item').forEach(function(card){
-var name=card.querySelector('h3').textContent.trim(),price=products[name];
-if(price===undefined){$('dbStatus').textContent='A menu item is missing from the Supabase products table: '+name;toast('Menu item missing from Supabase: '+name);return}
-card.querySelector('.price').textContent=money(price);
+var loadId=++productLoadId;
+var result=await supabaseClient.from('products').select('sku,name,price,sort_order,is_active').order('sort_order');
+if(loadId!==productLoadId)return;
+if(result.error){$('dbStatus').textContent='Could not load the menu from Supabase: '+result.error.message;if(window.stCurrentUser&&window.stCurrentUser.app_metadata&&window.stCurrentUser.app_metadata.role==='admin')$('productMsg').textContent='Could not load products: '+result.error.message;toast('Could not load the menu from Supabase.');return}
+productRecords=result.data;products={};
+productRecords.forEach(function(p){if(p.is_active)products[p.name]=Number(p.price)});
+var cards=Array.prototype.slice.call(document.querySelectorAll('.item'));
+cards.forEach(function(card){
+var name=card.querySelector('h3').textContent.trim(),product=productRecords.filter(function(p){return p.name===name})[0];
+card.hidden=!product||!product.is_active;
+if(!product||!product.is_active)return;
+card.dataset.productName=product.name;
+card.querySelector('.price').textContent=money(Number(product.price));
 card.querySelectorAll('button.add,button.buy').forEach(function(button){button.disabled=false});
 });
+productRecords.forEach(function(product){
+if(!product.is_active)return;
+var exists=cards.some(function(card){return card.querySelector('h3').textContent.trim()===product.name});
+if(exists)return;
+var card=el('article','item'),title=el('h3','',product.name),description=el('p','','Freshly made and ready to order.'),price=el('span','price',money(Number(product.price)));
+var actions=el('div','actions'),addButton=el('button','add','Add to cart'),buyButton=el('button','buy','Buy now');
+addButton.type='button';buyButton.type='button';
+addButton.onclick=function(){if(add(product.name))toast(product.name+' added to cart')};
+buyButton.onclick=function(){if(add(product.name))open(true)};
+actions.appendChild(addButton);actions.appendChild(buyButton);
+card.appendChild(title);card.appendChild(description);card.appendChild(price);card.appendChild(actions);
+document.querySelector('.menu').appendChild(card);
+});
 cart.forEach(function(item){if(products[item.name]!==undefined)item.price=products[item.name]});
-save();render()}
+save();render();
+if(window.stCurrentUser&&window.stCurrentUser.app_metadata&&window.stCurrentUser.app_metadata.role==='admin'){
+renderAdminProducts();
+var activeProducts=productRecords.some(function(product){return product.is_active});
+if(activeProducts&&!$('adminOrderLines').children.length)addAdminOrderLine();
+refreshAdminOrderProducts()}}
+function productSlug(name){return name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'product'}
+function resetProductForm(){
+$('productForm').reset();$('productSku').value='';$('productSave').textContent='Add product';
+$('productCancel').hidden=true;$('productMsg').textContent=''}
+function renderAdminProducts(){
+var list=$('adminProducts');if(!list)return;list.textContent='';
+if(!productRecords.length){list.appendChild(el('p','admin-empty','No products were found.'));return}
+productRecords.forEach(function(product){
+var row=el('div','admin-product'),details=el('p',''),name=el('strong','',product.name),meta=el('small','',money(Number(product.price))+' · '+(product.is_active?'Active':'Archived'));
+details.appendChild(name);details.appendChild(meta);
+var actions=el('div','admin-actions'),edit=el('button','','Edit'),toggle=el('button','',product.is_active?'Archive':'Restore');
+edit.type='button';toggle.type='button';
+edit.onclick=function(){
+$('productSku').value=product.sku;$('productName').value=product.name;
+$('productPrice').value=Number(product.price).toFixed(2);$('productSave').textContent='Save changes';
+$('productCancel').hidden=false;$('productMsg').textContent='';$('productName').focus()};
+toggle.onclick=async function(){
+toggle.disabled=true;$('productMsg').textContent='';
+try{
+var update=await supabaseClient.from('products').update({is_active:!product.is_active}).eq('sku',product.sku).select('sku');
+if(update.error)throw update.error;
+if(!update.data.length)throw new Error('The product was not found or could not be updated.');
+await loadProducts();toast(product.is_active?'Product archived.':'Product restored.');
+}catch(err){$('productMsg').textContent='Could not update product: '+(err.message||'Please try again.')}
+finally{toggle.disabled=false}};
+actions.appendChild(edit);actions.appendChild(toggle);
+row.appendChild(details);row.appendChild(actions);list.appendChild(row);
+})}
+function addAdminOrderLine(){
+var area=$('adminOrderLines'),line=el('div','admin-order-line');
+var productLabel=el('label','','Product'),select=document.createElement('select'),quantityLabel=el('label','','Qty'),quantity=document.createElement('input'),remove=el('button','admin-secondary','Remove');
+select.setAttribute('aria-label','Order product');
+productRecords.filter(function(product){return product.is_active}).forEach(function(product){
+var option=document.createElement('option');option.value=product.name;option.textContent=product.name+' — '+money(Number(product.price));select.appendChild(option)});
+quantity.type='number';quantity.min='1';quantity.max='99';quantity.step='1';quantity.value='1';quantity.setAttribute('aria-label','Quantity');
+remove.type='button';remove.setAttribute('aria-label','Remove order item');remove.onclick=function(){line.remove()};
+productLabel.appendChild(select);quantityLabel.appendChild(quantity);
+line.appendChild(productLabel);line.appendChild(quantityLabel);line.appendChild(remove);area.appendChild(line)}
+function refreshAdminOrderProducts(){
+var active=productRecords.filter(function(product){return product.is_active});
+$('adminOrderLines').querySelectorAll('select').forEach(function(select){
+var selected=select.value;select.textContent='';
+active.forEach(function(product){
+var option=document.createElement('option');option.value=product.name;option.textContent=product.name+' — '+money(Number(product.price));select.appendChild(option)});
+if(active.some(function(product){return product.name===selected}))select.value=selected;
+})}
+function resetAdminOrderForm(){
+$('adminOrderForm').reset();$('adminAddressRow').hidden=true;$('adminAddress').value='';
+$('adminOrderLines').textContent='';if(productRecords.some(function(product){return product.is_active}))addAdminOrderLine()}
+function setupAdminForms(){
+$('productForm').onsubmit=async function(e){
+e.preventDefault();
+var sku=$('productSku').value,name=$('productName').value.trim(),price=Number($('productPrice').value),msg=$('productMsg');
+if(!name||name.length>120){msg.textContent='Enter a product name up to 120 characters.';return}
+if($('productPrice').value===''||!Number.isFinite(price)||price<0||price>99999999.99){msg.textContent='Enter a valid price between ₱0 and ₱99,999,999.99.';return}
+var button=$('productSave');button.disabled=true;msg.textContent='';
+try{
+var result=sku
+?await supabaseClient.from('products').update({name:name,price:price}).eq('sku',sku).select('sku')
+:await supabaseClient.from('products').insert({sku:productSlug(name),name:name,price:price,is_active:true,sort_order:productRecords.reduce(function(max,product){return Math.max(max,Number(product.sort_order)||0)},0)+1}).select('sku');
+if(result.error)throw result.error;
+if(!result.data.length)throw new Error('The product was not found or could not be saved.');
+resetProductForm();await loadProducts();toast(sku?'Product updated.':'Product added.');
+}catch(err){msg.textContent='Could not save product: '+(err.message||'Please try again.')}
+finally{button.disabled=false}};
+$('productCancel').onclick=resetProductForm;
+$('adminFulfillment').onchange=function(){$('adminAddressRow').hidden=this.value!=='delivery'};
+$('adminAddLine').onclick=addAdminOrderLine;
+$('adminOrderForm').onsubmit=async function(e){
+e.preventDefault();
+var name=$('adminCustomerName').value.trim(),phone=$('adminPhone').value.trim(),fulfillment=$('adminFulfillment').value,address=$('adminAddress').value.trim(),notes=$('adminNotes').value.trim(),msg=$('adminOrderMsg');
+var lines=Array.prototype.slice.call($('adminOrderLines').querySelectorAll('.admin-order-line'));
+var items=lines.map(function(line){return {name:line.querySelector('select').value,quantity:Number(line.querySelector('input').value)}});
+if(!name||name.length>120){msg.textContent='Enter a customer name up to 120 characters.';return}
+if(phone.replace(/\D/g,'').length<7){msg.textContent='Enter a phone number with at least 7 digits.';return}
+if(fulfillment==='delivery'&&(!address||address.length>500)){msg.textContent='Enter a delivery address up to 500 characters.';return}
+if(notes.length>1000){msg.textContent='Order notes must be 1000 characters or fewer.';return}
+if(!items.length||items.length>50||items.some(function(item){return !item.name||!Number.isInteger(item.quantity)||item.quantity<1||item.quantity>99})){msg.textContent='Add between 1 and 50 items, with quantities from 1 to 99.';return}
+var button=$('adminOrderSubmit');button.disabled=true;button.textContent='Saving order…';msg.textContent='';
+try{
+var result=await supabaseClient.rpc('admin_submit_order',{
+p_customer_name:name,p_phone:phone,p_fulfillment:fulfillment,
+p_delivery_address:fulfillment==='delivery'?address:null,p_notes:notes,p_items:items
+});
+if(result.error)throw result.error;
+msg.textContent='Order '+result.data.order_number+' saved. Total: '+money(Number(result.data.total))+'.';
+resetAdminOrderForm();toast('Admin order '+result.data.order_number+' saved.');
+}catch(err){msg.textContent='Could not save order: '+(err.message||'Please try again.')}
+finally{button.disabled=false;button.textContent='Save order'}};
+}
+setupAdminForms();
 document.querySelectorAll('.item button').forEach(function(button){button.disabled=true});
 $('cartBtn').onclick=function(){open(false)};
 $('cartClose').onclick=function(){$('cartDlg').close()};
@@ -635,8 +801,9 @@ if(notificationChannel){supabaseClient.removeChannel(notificationChannel);notifi
 notificationUserId=id;notificationRole=id?role:null;
 if(!user||!supabaseClient)return;
 var isAdmin=role==='admin';
-if(isAdmin)loadAdminNotifications().catch(function(err){
-$('adminStatus').textContent='Could not load order activity: '+(err.message||'Please try again.')});
+if(isAdmin){
+loadAdminNotifications().catch(function(err){$('adminStatus').textContent='Could not load order activity: '+(err.message||'Please try again.')});
+loadProducts().catch(function(err){$('productMsg').textContent='Could not load products: '+(err.message||'Please try again.')})}
 var filter={event:'INSERT',schema:'public',table:'order_notifications'};
 if(!isAdmin)filter.filter='customer_id=eq.'+id;
 notificationChannel=supabaseClient.channel('order-notifications-'+id)
