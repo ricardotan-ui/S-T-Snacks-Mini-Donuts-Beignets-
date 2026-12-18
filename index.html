@@ -6,7 +6,13 @@
 <title>S&amp;T Snacks · Mini Donuts &amp; Beignets</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,900;1,9..144,600&amp;family=DM+Sans:wght@400;500;700&amp;display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="supabase-config.js"></script>
+<script src="supabase-config.js?v=1"></script>
+<script>
+window.ST_SUPABASE_CONFIG=window.ST_SUPABASE_CONFIG||{
+url:"https://ujvijafwdnartxeiebpt.supabase.co",
+anonKey:"sb_publishable_5jSeHD6BhiLK2UrOl2zalg_vPrhEm5U"
+};
+</script>
 <style>
 :root{--bg:#ffe9ef;--surface:#fff8fa;--ink:#3b2321;--muted:#7a5a58;--pink:#e8497f;--mint:#bfe0b0;--gold:#f4c86a;--on-pink:#fff;
 --serif:'Fraunces',Georgia,serif;--sans:'DM Sans',system-ui,sans-serif;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -394,7 +400,12 @@ if(result.error)throw result.error;
 who=result.data.user.user_metadata.full_name||result.data.user.email}
 $('authForm').reset();$('fPass').type='password';msg.textContent='';
 render(result.data.user);window.scrollTo(0,0);welcome(who);
-}catch(err){msg.textContent=err.message||'Sign-in failed. Please try again.'}};
+}catch(err){
+var authMessage=(err&&err.message)||'';
+msg.textContent=/invalid login credentials/i.test(authMessage)
+?'The email or password is incorrect. Check both fields or use Sign up to create an account.'
+:authMessage||'Sign-in failed. Please try again.';
+}};
 setMode('in');
 if(configured()){
 client.auth.onAuthStateChange(function(event,session){render(session&&session.user)});
